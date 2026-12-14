@@ -1,0 +1,61 @@
+Build a complete loan application MVP called "QuickLoan" using Next.js 14 (App Router) + TypeScript + Tailwind CSS + Prisma + PostgreSQL (Supabase or Neon). Deploy target: Vercel. Generate the entire project in one go: pages, API routes, database schema, payment integration, and admin dashboard.
+
+## Tech stack
+- Next.js 14 App Router, TypeScript, Tailwind CSS
+- Prisma ORM with PostgreSQL
+- Stripe Checkout (payment mode) + Stripe webhooks
+- Simple cookie-based admin auth (password from env)
+
+## Database schema (Prisma)
+- Application: id, fullName, email, phone, amountRequested (Int, cents), purpose, termMonths (Int), employmentStatus, monthlyIncome (Int, cents), status (enum: pending_payment | paid | approved | disbursed | rejected), stripeSessionId (String?), stripePaymentIntentId (String?), createdAt, updatedAt
+- Disbursement: id, applicationId (relation to Application), amount (Int, cents), status (enum: ready | sent), sentAt (DateTime?), createdAt
+Add indexes on Application.status and Application.email. Include the migration-ready schema.
+
+## User flow
+1. Landing page (/) with hero, short "how it works" section, and a "Apply for a Loan" CTA button.
+2. Multi-step application form (/apply): Step 1 loan details (amount, purpose, termMonths); Step 2 personal details (fullName, email, phone); Step 3 employment (employmentStatus, monthlyIncome). Validate each step client-side before allowing "Next". On final submit, POST to /api/applications which creates the Application with status "pending_payment" and returns the application ID, then redirect to /pay/[id].
+3. Payment page (/pay/[id]): reads the application, shows the processing fee amount (from env PROCESSING_FEE_CENTS, default 2500 = $25), shows a clear disclaimer: "This is a processing fee. Loan approval is not guaranteed. Charging an upfront fee may be restricted in your jurisdiction." A "Pay Processing Fee" button calls POST /api/checkout, which creates a Stripe Checkout Session in payment mode with a single line item, saves the session ID on the Application, and returns the session URL. Redirect the browser to that URL.
+4. Success page (/pay/success): reads ?applicationId from the query string, shows "Payment received — your application is now under review."
+
+## Payment + webhook
+- POST /api/checkout: creates Stripe Checkout Session, stores stripeSessionId on Application, returns { url }.
+- POST /api/webhooks/stripe: verify signature with STRIPE_WEBHOOK_SECRET, listen for checkout.session.completed, look up Application by stripeSessionId, update status from pending_payment to paid, set stripePaymentIntentId, and create a Disbursement record with status "ready" and amount equal to amountRequested. Return 200 on success.
+- Use raw body for webhook verification (Next.js App Router route handler with `export const runtime = 'nodejs'`).
+
+## Admin dashboard
+- Route /admin protected by a simple cookie session. Login page at /admin/login posts a password to /api/admin/login, which sets an httpOnly cookie if the password matches ADMIN_PASSWORD env var.
+- /admin lists all applications in a table: fullName, email, amountRequested, status, payment status (derived from status), createdAt. Status badges: pending_payment (amber), paid (blue), disbursed (green), rejected (red).
+- Search input filtering by name or email.
+- "Mark as Disbursed" button for applications with status "paid" that POSTs to /api/admin/disburse, which updates Disbursement.status to "sent", sets sentAt, and updates Application.status to "disbursed".
+- "Reject" button for applications with status "paid" that POSTs to /api/admin/reject and updates status to "rejected".
+
+## Environment variables
+- DATABASE_URL
+- STRIPE_SECRET_KEY
+- STRIPE_WEBHOOK_SECRET
+- NEXT_PUBLIC_APP_URL
+- ADMIN_PASSWORD
+- PROCESSING_FEE_CENTS (default 2500)
+
+Create .env.example with all of the above and a README with setup steps: clone, npm install, set env vars, npx prisma migrate dev, npm run dev. Add a "Deploy with Vercel" button to the README. Set build command to "prisma generate && next build" and start command to "next start".
+
+## Project structure
+- app/(public)/page.tsx — landing
+- app/(public)/apply/page.tsx — multi-step form
+- app/(public)/pay/[id]/page.tsx — payment page
+- app/(public)/pay/success/page.tsx — success page
+- app/admin/login/page.tsx — admin login
+- app/admin/page.tsx — admin dashboard
+- app/api/applications/route.ts — POST create application
+- app/api/checkout/route.ts — POST create Stripe session
+- app/api/webhooks/stripe/route.ts — Stripe webhook
+- app/api/admin/login/route.ts — POST set cookie
+- app/api/admin/disburse/route.ts — POST mark disbursed
+- app/api/admin/reject/route.ts — POST reject
+- lib/prisma.ts, lib/stripe.ts, lib/auth.ts
+- prisma/schema.prisma
+
+## UI requirements
+Clean, modern, trustworthy fintech look. Use Tailwind. Light background, one accent color (indigo-600), rounded-xl cards, subtle shadows, generous spacing. Form inputs with proper labels, focus rings, and inline validation errors. Mobile-first responsive layout. Loading states on all async buttons. Toast or inline confirmation on success.
+
+Generate every file needed for the app to run end-to-end. Use Stripe test card 4242 4242 4242 4242 for verification. After generating, ensure the project is ready to push to GitHub and import into Vercel with the env vars above.
